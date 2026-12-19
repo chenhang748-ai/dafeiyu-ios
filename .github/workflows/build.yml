@@ -1,3 +1,4 @@
+
 name: build-ios
 on:
   push:
@@ -13,8 +14,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unzip project
         run: unzip -q dafeiyu_ios_port.zip
-      - name: Fetch APK assets
-        run: python3 ios_port/tools/pull_assets.py --project ios_port
+      - name: Install model
+        run: |
+          mkdir -p ios_port/DaFeiYu/Models
+          cp yolov8n_float_192.tflite ios_port/DaFeiYu/Models/ 2>/dev/null || true
+          ls -la ios_port/DaFeiYu/Models
       - name: Install tools
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
