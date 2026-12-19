@@ -1,0 +1,54 @@
+name: build-ios
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: unzip -q dafeiyu_ios_port.zip
+      - name: Fetch APK assets
+        run: python3 ios_port/tools/pull_assets.py --project ios_port
+      - name: Install tools
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v pod >/dev/null || gem install cocoapods --no-document
+      - name: Build
+        run: |
+          cd ios_port
+          xcodegen generate
+          pod install --repo-update
+          set -o pipefail
+          xcodebuild -workspace DaFeiYu.xcworkspace -scheme DaFeiYu -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee ../xcodebuild.log
+      - name: Package IPA
+        if: success()
+        run: |
+          cd ios_port
+          APP=build/Build/Products/Release-iphoneos/DaFeiYu.app
+          ls -la "$APP" | head -30
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../DaFeiYu-unsigned.ipa Payload
+          ls -la ../DaFeiYu-unsigned.ipa
+      - name: Publish Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd ios_port
+          TAG="ios-build-${{ github.run_number }}"
+          gh release create "$TAG" build/DaFeiYu-unsigned.ipa --title "DaFeiYu iOS $TAG" --notes "Unsigned IPA built by GitHub Actions. Sign with your own cert before installing." || true
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
